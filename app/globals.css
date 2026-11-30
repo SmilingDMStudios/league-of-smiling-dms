@@ -268,3 +268,5 @@ footer a{color:inherit}
 .tally-row b{font-size:28px;line-height:1.1}
 .tally-row span{font-size:13px;color:#9cc39a}
 @media(max-width:600px){.tally-row{grid-template-columns:repeat(2,1fr)}}
+.authbox .auth-warn{color:#b3261e;font-weight:700}@media (prefers-color-scheme:dark){.authbox .auth-warn{color:#ffb4a8}}
+.authbox .bar{margin-top:6px}
