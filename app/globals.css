@@ -251,3 +251,11 @@ footer{text-align:center;color:var(--muted);font-size:14px;padding:20px}
 .made-by{margin:10px 0 0!important;padding-top:6px;border-top:1px solid rgba(156,43,27,.3);font-style:italic;font-size:13px;color:#7a200d;text-align:right}
 footer a{color:inherit}
 .boot-note{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#0b1810;color:#b9f36e;padding:8px 16px;border-radius:999px;font-weight:700;z-index:50}
+
+.crcalc{margin:10px 0 14px;padding:12px 14px;border:1px solid var(--line,rgba(120,160,120,.35));border-radius:12px;background:rgba(185,243,110,.07);font-size:14px}
+.crc-top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:16px;margin-bottom:6px}
+.crc-top b{font-size:20px}
+.crc-row{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:8px}
+.crc-auto{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
+.crc-auto input{width:18px;height:18px}
+.crc-note{margin:6px 0 0;font-size:12.5px}

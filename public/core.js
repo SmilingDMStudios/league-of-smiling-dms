@@ -150,6 +150,74 @@ const skillStr=m=>m.skills.map(i=>{const [n,a]=SK[i];return`${n} ${sg(mod(m.ab[a
 const passive=m=>{const i=11;return 10+mod(m.ab[4])+(m.skills.includes(i)?PB(m.cr)*(m.expert.includes(i)?2:1):0)};
 const block=(title,arr,m,intro)=>arr.length?`<h4>${title}</h4>${intro?`<p>${esc(intro)}</p>`:''}${arr.map(i=>`<p class="ac"><b>${esc(itemName(i))}.</b> ${esc(itemDesc(i,m)).replace(/\n/g,'<br>')}</p>`).join('')}`:'';
 const line=(k,v)=>v?`<p class="p"><b>${k}</b> ${esc(v)}</p>`:'';
+
+/* ---------- challenge rating calculator (standard 5e monster-building math) ---------- */
+// [CR, AC, max HP, attack bonus, max damage per round, save DC]
+const CRT=[['0',13,6,3,1,13],['1/8',13,35,3,3,13],['1/4',13,49,3,5,13],['1/2',13,70,3,8,13],['1',13,85,3,14,13],['2',13,100,3,20,13],['3',13,115,4,26,13],['4',14,130,5,32,14],['5',15,145,6,38,15],['6',15,160,6,44,15],['7',15,175,6,50,15],['8',16,190,7,56,16],['9',16,205,7,62,16],['10',17,220,7,68,16],['11',17,235,8,74,17],['12',17,250,8,80,17],['13',18,265,8,86,18],['14',18,280,8,92,18],['15',18,295,8,98,18],['16',18,310,9,104,18],['17',19,325,10,110,19],['18',19,340,10,116,19],['19',19,355,10,122,19],['20',19,400,10,140,19],['21',19,445,11,158,20],['22',19,490,11,176,20],['23',19,535,11,194,20],['24',19,580,12,212,21],['25',19,625,12,230,21],['26',19,670,12,248,21],['27',19,715,13,266,22],['28',19,760,13,284,22],['29',19,805,13,302,22],['30',19,850,14,320,23]];
+const crRow=(v,col)=>{const i=CRT.findIndex(r=>v<=r[col]);return i<0?CRT.length-1:i};
+const NUMW={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,twice:2,thrice:3};
+const reEsc=t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const textDmg=t=>{let sum=0;String(t||'').replace(/(\d+)\s*\(\s*\d+d\d+[^)]*\)\s*(?:[a-z]+\s+){0,2}damage/gi,(_,n)=>{sum+=+n;return _});return sum};
+const crCalc=(m,cr)=>{
+  const pb=PB(cr),items=[...m.actions,...m.bonus,...m.legendary];let atk=null,dc=null;
+  const own=it=>{if(it.atk){const a=it.atk,mt=(a.d||'1d6').match(/(\d+)d(\d+)/),n=mt?+mt[1]:1,d=mt?+mt[2]:6;return Math.max(1,Math.floor(n*(d+1)/2)+mod(m.ab[+a.ab]))}return textDmg(it.d)};
+  const rech=it=>/recharge|\/day/i.test(String(itemName(it)||''));
+  const named=m.actions.filter(it=>!/^multiattack/i.test(itemName(it)||'')).map(it=>({n:String(itemName(it)||'').replace(/\s*\(.*$/,'').trim(),dmg:own(it),r:rech(it)})).filter(x=>x.n);
+  // Damage from an entry that refers to other actions by name ("makes two Claw attacks").
+  const refDmg=t=>{let sum=0,hit=false;t=String(t||'');named.forEach(x=>{const nm=reEsc(x.n)+'(?:e?s)?',r=new RegExp('\\b(\\d+|'+Object.keys(NUMW).join('|')+')\\s+(?:(?:with|of)\\s+(?:its|their)\\s+)?'+nm+'\\b','i'),mm=t.match(r);if(mm){sum+=(NUMW[mm[1].toLowerCase()]||+mm[1]||1)*x.dmg;hit=true}else if(new RegExp('\\b'+nm+'\\b','i').test(t)){sum+=x.dmg;hit=true}});return hit?sum:0};
+  const dmgOf=it=>own(it)||(it.atk?0:refDmg(it.d));
+  const best=arr=>arr.reduce((b,it)=>Math.max(b,dmgOf(it)),0);
+  const every=named.filter(x=>!x.r),burst=Math.max(0,...named.filter(x=>x.r).map(x=>x.dmg));
+  let main=Math.max(0,...every.map(x=>x.dmg)),how='strongest action';
+  const multi=m.actions.find(it=>/^multiattack/i.test(itemName(it)||''));
+  if(multi){const r=refDmg(multi.d);if(r){main=Math.max(main,r);how='multiattack'}else{const mm=String(multi.d||'').match(/makes\s+(\w+)\s+(?:\w+\s+)?attacks/i),k=mm?(NUMW[mm[1].toLowerCase()]||+mm[1]||0):0;if(k){main=Math.max(main,k*Math.max(0,...every.map(x=>x.dmg)));how='multiattack'}}}
+  if(burst>main){main=Math.round((burst+2*main)/3);how='recharge ability'}
+  const bonus=best(m.bonus);
+  let leg=0;if(+m.legN>0){m.legendary.forEach(it=>{const c=+((String(itemName(it)||'').match(/costs\s+(\d)/i)||[])[1]||1);leg=Math.max(leg,dmgOf(it)/c)});leg=Math.round(leg*+m.legN)}
+  // Spellcasters: estimate damage from the highest spell slot (about 8 damage per spell level).
+  let spell=0;[...m.traits,...m.actions].forEach(it=>{const t=String(it.d||'');if(!/spell/i.test(itemName(it)+' '+t))return;
+    (t.match(/(\d)(?:st|nd|rd|th)[ -]level\s*\(\s*\d+\s+slots?\)/gi)||[]).forEach(x=>{spell=Math.max(spell,8*(+x[0])+4)});
+    const d=t.match(/spell save DC\s*(\d+)/i);if(d)dc=Math.max(dc??0,+d[1]);
+    const a=t.match(/([+-]\d+)\s+to\s+hit\s+with\s+spell/i);if(a)atk=Math.max(atk??-99,+a[1])});
+  if(spell>main){main=spell;how='spells'}
+  const dpr=main+bonus+leg;
+  // attack bonus or save DC
+  items.forEach(it=>{if(it.atk){atk=Math.max(atk??-99,mod(m.ab[+it.atk.ab])+pb)}else{const t=String(it.d||''),a=t.match(/([+-]\d+)\s+to\s+hit/i),d=t.match(/DC\s*(\d+)/);if(a)atk=Math.max(atk??-99,+a[1]);if(d)dc=Math.max(dc??0,+d[1])}});
+  [...m.traits,...m.reactions].forEach(it=>{const d=String(it.d||'').match(/DC\s*(\d+)/);if(d)dc=Math.max(dc??0,+d[1])});
+  // defense
+  const h=hp(m).avg;let hpE=h;const exp=crNum(cr);
+  const resMul=exp<=4?2:exp<=10?1.5:exp<=16?1.25:1,immMul=exp<=10?2:exp<=16?1.5:1.25;
+  // Only defenses against common damage count: weapon damage, or three or more types.
+  const TYPES=/acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder/gi;
+  const broad=t=>{t=String(t||'');return /bludgeoning|piercing|slashing/i.test(t)||new Set((t.match(TYPES)||[]).map(x=>x.toLowerCase())).size>=3};
+  const hasImm=broad(m.imm),hasRes=broad(m.res);
+  if(hasImm)hpE*=immMul;else if(hasRes)hpE*=resMul;
+  const lr=m.traits.map(it=>String(itemName(it)||'').match(/legendary resistance\s*\((\d)/i)).find(Boolean);
+  if(lr)hpE+=+lr[1]*(exp<=4?10:exp<=10?20:exp<=16?30:40);
+  hpE=Math.round(hpE);
+  const acE=+m.ac+(m.saves.length>=5?4:m.saves.length>=3?2:0);
+  let di=crRow(hpE,2);di=Math.max(0,Math.min(CRT.length-1,di+Math.trunc((acE-CRT[di][1])/2)));
+  let oi=crRow(dpr,4);const useAtk=atk!=null&&!(how==='spells'&&dc!=null);
+  if(useAtk)oi+=Math.trunc((atk-CRT[oi][3])/2);else if(dc!=null)oi+=Math.trunc((dc-CRT[oi][5])/2);
+  oi=Math.max(0,Math.min(CRT.length-1,oi));
+  const fi=Math.round((di+oi)/2);
+  return{cr:CRT[fi][0],def:CRT[di][0],off:CRT[oi][0],hp:h,hpE,ac:+m.ac,acE,dpr,how,atk,dc:useAtk?null:dc}
+};
+// Always start from the same guess so the answer never depends on the CR currently picked.
+const suggestCR=m=>{let cr='1',r=crCalc(m,cr);const seen=[cr];for(let k=0;k<6&&r.cr!==cr;k++){cr=r.cr;if(seen.includes(cr))break;seen.push(cr);r=crCalc(m,cr)}
+  // If it bounces between two answers, settle on the lower one.
+  if(r.cr!==cr){const a=crCalc(m,cr),b=crCalc(m,r.cr);r=CRS.indexOf(a.cr)<=CRS.indexOf(b.cr)?a:b}return r};
+const renderCR=()=>{const box=$('#crcalc');if(!box)return;const r=suggestCR(M),auto=M.autoCR===true;
+  if(auto&&String(M.cr)!==r.cr){M.cr=r.cr;$('#m-cr').value=r.cr;renderLists()}
+  const off=r.atk!=null?`${sg(r.atk)} to hit`:r.dc!=null?`save DC ${r.dc}`:'no attack bonus found';
+  const html=`<div class="crc-top"><span>Calculated CR <b>${r.cr}</b> <span class="muted">(${XP[r.cr].toLocaleString()} XP)</span></span>${auto?'':String(M.cr)===r.cr?'<span class="muted">matches</span>':`<button type="button" class="btn sm" id="crUse">Use ${r.cr}</button>`}</div>
+<div class="crc-row"><span><b>Defense ${r.def}</b> · ${r.hp} HP${r.hpE!==r.hp?` (counts as ${r.hpE})`:''}, AC ${r.ac}${r.acE!==r.ac?` (counts as ${r.acE} for saves)`:''}</span><span><b>Offense ${r.off}</b> · ${r.dpr} damage per round, ${off}</span></div>
+<label class="crc-auto"><input type="checkbox" id="crAuto" ${auto?'checked':''}> Set CR automatically</label>
+<p class="muted crc-note">Estimate from hit points, AC, damage and attack bonus. Spells and special abilities aren't counted, so adjust by hand if your monster has tricks.</p>`;
+  // Redraw only when something changed, so a click on "Use" isn't swallowed by a redraw.
+  if(box._html===html)return;box._html=html;box.innerHTML=html;
+  const u=$('#crUse');if(u)u.onclick=()=>{M.cr=r.cr;$('#m-cr').value=r.cr;renderLists();renderSB()};
+  $('#crAuto').onchange=e=>{M.autoCR=e.target.checked;renderSB()}};
 const sbHTML=m=>{const h=hp(m);return`<h3>${esc(m.name)}</h3><div class="sub">${esc(m.size)} ${esc(m.type).toLowerCase()}${m.tag?' ('+esc(m.tag)+')':''}, ${esc(m.align).toLowerCase()}</div><hr>
 ${line('Armor Class',m.ac+(m.acNote?` (${m.acNote})`:''))}${line('Hit Points',`${h.avg} (${h.str})`)}${line('Speed',m.speed)}<hr>
 <div class="ab">${AB.map((a,i)=>`<div><b>${a}</b>${m.ab[i]} (${sg(mod(m.ab[i]))})</div>`).join('')}</div><hr>
@@ -160,7 +228,7 @@ ${line('Senses',(m.senses?m.senses+', ':'')+'passive Perception '+passive(m))}${
 ${m.traits.map(i=>`<p class="ac"><b>${esc(i.n)}.</b> ${esc(i.d).replace(/\n/g,'<br>')}</p>`).join('')}
 ${block('Actions',m.actions,m)}${block('Bonus Actions',m.bonus,m)}${block('Reactions',m.reactions,m)}
 ${block('Legendary Actions',m.legendary,m,m.legN?`The ${esc(m.name.replace(/^the /i,'')).toLowerCase()} can take ${m.legN} legendary actions, choosing from the options below. Only one legendary action can be used at a time and only at the end of another creature's turn. Spent legendary actions are regained at the start of each turn.`:'')}`};
-const renderSB=()=>{$('#sb').innerHTML=sbHTML(M)+byLine('Created');store.set('draft',M)};
+const renderSB=()=>{renderCR();$('#sb').innerHTML=sbHTML(M)+byLine('Created');store.set('draft',M)};
 const renderAbil=()=>{$('#abil').innerHTML=AB.map((a,i)=>`<label>${a}<input type="number" min="1" max="30" data-ab="${i}" value="${M.ab[i]}" aria-label="${a} score"><span id="mod${i}">${sg(mod(M.ab[i]))}</span></label>`).join('')};
 const renderChecks=()=>{$('#saves').innerHTML='<b style="width:100%;font-size:14px">Saving throws</b>'+AB.map((a,i)=>`<label><input type="checkbox" data-sv="${i}" ${M.saves.includes(i)?'checked':''}>${a}</label>`).join('');
 $('#skills').innerHTML='<b style="width:100%;font-size:14px">Proficient skills</b>'+SK.map((s,i)=>`<label><input type="checkbox" data-sk="${i}" ${M.skills.includes(i)?'checked':''}>${s[0]}</label>`).join('');
@@ -171,12 +239,12 @@ const renderLists=()=>LISTS.forEach(L=>{$('#L-'+L).innerHTML=M[L].map((it,i)=>it
 const loadForm=()=>{document.querySelectorAll('#mform [data-k]').forEach(el=>{const v=M[el.dataset.k]??'';if(el.tagName==='SELECT'&&v!==''&&![...el.options].some(o=>o.value===String(v)))el.add(new Option(v,v));el.value=v});renderAbil();renderChecks();renderLists();renderSB()};
 const fm=$('#mform');
 fm.addEventListener('input',e=>{const t=e.target;
-if(t.dataset.k){M[t.dataset.k]=t.type==='number'?+t.value:t.value;if(t.dataset.k==='hd'||t.dataset.k==='hdie')delete M.hpx;if(t.dataset.k==='cr')renderLists()}
+if(t.dataset.k){M[t.dataset.k]=t.type==='number'?+t.value:t.value;if(t.dataset.k==='hd'||t.dataset.k==='hdie')delete M.hpx;if(t.dataset.k==='cr'){M.autoCR=false;renderLists()}}
 else if(t.dataset.ab){if(t.dataset.ab==='2')delete M.hpx;M.ab[+t.dataset.ab]=Math.max(1,Math.min(30,+t.value||1));$('#mod'+t.dataset.ab).textContent=sg(mod(M.ab[+t.dataset.ab]));renderLists()}
 else if(t.dataset.li){const [L,i,f]=t.dataset.li.split(':');M[L][+i][f]=t.value}
 else return;renderSB()});
 fm.addEventListener('change',e=>{const t=e.target,tog=(arr,v)=>t.checked?(arr.includes(v)||arr.push(v)):arr.splice(arr.indexOf(v),1);
-if(t.dataset.sv)tog(M.saves,+t.dataset.sv);else if(t.dataset.sk){tog(M.skills,+t.dataset.sk);if(!t.checked)M.expert=M.expert.filter(x=>M.skills.includes(x));M.skills.sort((a,b)=>a-b);renderChecks()}else if(t.dataset.ex)tog(M.expert,+t.dataset.ex);else if(t.dataset.k){M[t.dataset.k]=t.value;if(t.dataset.k==='hdie')delete M.hpx;if(t.dataset.k==='cr')renderLists()}else return;renderSB()});
+if(t.dataset.sv)tog(M.saves,+t.dataset.sv);else if(t.dataset.sk){tog(M.skills,+t.dataset.sk);if(!t.checked)M.expert=M.expert.filter(x=>M.skills.includes(x));M.skills.sort((a,b)=>a-b);renderChecks()}else if(t.dataset.ex)tog(M.expert,+t.dataset.ex);else if(t.dataset.k){M[t.dataset.k]=t.value;if(t.dataset.k==='hdie')delete M.hpx;if(t.dataset.k==='cr'){M.autoCR=false;renderLists()}}else return;renderSB()});
 fm.addEventListener('click',e=>{const a=e.target.closest('[data-add]'),d=e.target.closest('[data-del]');
 if(a){M[a.dataset.add].push({n:'New '+a.textContent.replace('+ ','').toLowerCase(),d:''});renderLists();renderSB()}
 if(d){const [L,i]=d.dataset.del.split(':');M[L].splice(+i,1);renderLists();renderSB()}});
@@ -188,7 +256,7 @@ L.push('Senses '+(m.senses?m.senses+', ':'')+'passive Perception '+passive(m),'L
 m.traits.forEach(i=>L.push(`${i.n}. ${i.d}`));[['ACTIONS','actions'],['BONUS ACTIONS','bonus'],['REACTIONS','reactions'],['LEGENDARY ACTIONS','legendary']].forEach(([t,k])=>{if(m[k].length){L.push('',t);m[k].forEach(i=>L.push(`${itemName(i)}. ${itemDesc(i,m)}`))}});return L.join('\n')};
 $('#mcopy').onclick=()=>copy(toText(M),'Stat block copied');
 $('#mjson').onclick=()=>copy(JSON.stringify(M),'JSON copied');
-$('#mnew').onclick=()=>{M=blank();$('#saveStat').textContent='';loadForm();toast('Fresh monster ready')};
+$('#mnew').onclick=()=>{M=blank();M.autoCR=true;$('#saveStat').textContent='';loadForm();toast('Fresh monster ready')};
 $('#mimpgo').onclick=()=>{try{const o=sanitize(JSON.parse($('#mimp').value));if(!o)throw 0;M=o;loadForm();toast('Monster loaded')}catch(e){toast('That JSON could not be read')}};
 const renderLib=()=>{$('#libEmpty').style.display=lib.length?'none':'';$('#lib').innerHTML=lib.map((m,i)=>`<div><span><b>${esc(m.name)}</b> <small class="muted">CR ${m.cr}</small></span><button class="btn sm" data-ld="${i}">Edit</button><button class="btn sm x" data-lx="${i}" aria-label="Delete ${esc(m.name)}">✕</button></div>`).join('');store.set('lib',lib);renderFromLib()};
 $('#msave').onclick=async()=>{const i=lib.findIndex(x=>x.name===M.name);const st=$('#saveStat');st.textContent='Saving…';
@@ -1049,7 +1117,7 @@ const str=(v,n=2000)=>typeof v==='string'?v.slice(0,n):'';
 const ints=(a,hi)=>Array.isArray(a)?[...new Set(a.map(Number).filter(x=>Number.isInteger(x)&&x>=0&&x<=hi))]:[];
 const ents=a=>Array.isArray(a)?a.slice(0,30).map(x=>x&&x.atk?{atk:{n:str(x.atk.n,80)||'Attack',k:x.atk.k==='r'?'r':'m',ab:x.atk.ab==='1'||x.atk.ab===1?'1':'0',rg:str(x.atk.rg,40)||'5 ft.',d:/^\d{1,2}d\d{1,3}$/.test(x.atk.d)?x.atk.d:'1d6',t:str(x.atk.t,40)||'bludgeoning'}}:{n:str(x&&x.n,120),d:str(x&&x.d,3000)}):[];
 const sanitize=o=>{const b=blank();if(!o||typeof o!=='object')return null;const m={...b,name:str(o.name,80)||'Unnamed Monster',size:sizes.includes(o.size)?o.size:'Medium',type:str(o.type,40)||'Monstrosity',tag:str(o.tag,60),align:str(o.align,60)||'Unaligned',ac:num(o.ac,12,1,30),acNote:str(o.acNote,80),hd:num(o.hd,4,1,99),hdie:[4,6,8,10,12,20].includes(+o.hdie)?+o.hdie:8,speed:str(o.speed,120)||'30 ft.',
-ab:Array.isArray(o.ab)&&o.ab.length===6?o.ab.map(x=>num(x,10,1,30)):b.ab,saves:ints(o.saves,5),skills:ints(o.skills,17),expert:ints(o.expert,17),vuln:str(o.vuln,200),res:str(o.res,200),imm:str(o.imm,200),cimm:str(o.cimm,200),senses:str(o.senses,200),langs:str(o.langs,200)||'—',cr:CRS.includes(String(o.cr))?String(o.cr):'1',legN:num(o.legN,0,0,5),
+ab:Array.isArray(o.ab)&&o.ab.length===6?o.ab.map(x=>num(x,10,1,30)):b.ab,saves:ints(o.saves,5),skills:ints(o.skills,17),expert:ints(o.expert,17),vuln:str(o.vuln,200),res:str(o.res,200),imm:str(o.imm,200),cimm:str(o.cimm,200),senses:str(o.senses,200),langs:str(o.langs,200)||'—',cr:CRS.includes(String(o.cr))?String(o.cr):'1',legN:num(o.legN,0,0,5),autoCR:o.autoCR===true,
 traits:ents(o.traits),actions:ents(o.actions),bonus:ents(o.bonus),reactions:ents(o.reactions),legendary:ents(o.legendary)};
 if(o.hpx!=null)m.hpx=num(o.hpx,1,1,9999);m.expert=m.expert.filter(x=>m.skills.includes(x));return m};
 const mine=a=>OWNER||(ME&&a.authorId===ME);
