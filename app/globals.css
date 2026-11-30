@@ -259,3 +259,12 @@ footer a{color:inherit}
 .crc-auto{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
 .crc-auto input{width:18px;height:18px}
 .crc-note{margin:6px 0 0;font-size:12.5px}
+
+.tally{margin:18px 0 10px;padding:12px 16px;border:1px dashed rgba(185,243,110,.6);border-radius:14px;background:#12301d;color:#eaf7e2}
+.tally-h{margin:0 0 8px;font-weight:800;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:#b9f36e}
+.tally-h span{margin-left:8px;font-weight:600;text-transform:none;letter-spacing:0;color:#9cc39a}
+.tally-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tally-row div{display:flex;flex-direction:column}
+.tally-row b{font-size:28px;line-height:1.1}
+.tally-row span{font-size:13px;color:#9cc39a}
+@media(max-width:600px){.tally-row{grid-template-columns:repeat(2,1fr)}}
