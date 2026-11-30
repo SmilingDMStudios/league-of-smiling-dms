@@ -270,3 +270,5 @@ footer a{color:inherit}
 @media(max-width:600px){.tally-row{grid-template-columns:repeat(2,1fr)}}
 .authbox .auth-warn{color:#b3261e;font-weight:700}@media (prefers-color-scheme:dark){.authbox .auth-warn{color:#ffb4a8}}
 .authbox .bar{margin-top:6px}
+.sb p.desc{margin:0 0 8px;line-height:1.5}
+#m-desc{width:100%;resize:vertical}
