@@ -9,8 +9,8 @@ const copy=async(txt,msg='Copied')=>{try{await navigator.clipboard.writeText(txt
 const ICON={copy:'<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>',star:'<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>'};
 
 /* ---------- routing ---------- */
-const TNAMES={home:'Tools',names:'Name Generator',monsters:'Monster Stat Blocks',encounters:'Encounter Calculator',random:'Random Encounters',loot:'Loot Generator',chars:'Character Builder',weapons:'Weapon Creator',places:'Tavern & Shop Generator',quests:'Quest Generator',travel:'Travel & Weather Planner',lookup:'Rules Lookup'};
-const route=()=>{const h=(location.hash||'#home').slice(1);const t=TNAMES[h]?h:'home';$('#menu-lbl').textContent=TNAMES[t];
+const TNAMES={home:'Tools',names:'Name Generator',monsters:'Monster Stat Blocks',compendium:'Monster Compendium',encounters:'Encounter Calculator',random:'Random Encounters',loot:'Loot Generator',chars:'Character Builder',weapons:'Weapon Creator',places:'Tavern & Shop Generator',quests:'Quest Generator',travel:'Travel & Weather Planner',lookup:'Rules Lookup'};
+const route=()=>{const h=(location.hash||'#home').slice(1).split('/')[0];const t=TNAMES[h]?h:'home';$('#menu-lbl').textContent=TNAMES[t];
 document.querySelectorAll('section.tool').forEach(s=>s.classList.toggle('on',s.id==='t-'+t));
 document.querySelectorAll('#menu-pop a').forEach(a=>{a.classList.toggle('on',a.dataset.t===t);if(a.dataset.t===t)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});};
 addEventListener('hashchange',route);
@@ -329,6 +329,59 @@ if(d.ba){const m=list[+d.ba],f=E.foes.find(x=>x.name===m.name&&x.cr===m.cr);if(f
 if(d.bv){bOpen=bOpen===+d.bv?null:+d.bv;renderBest()}
 if(d.bp)pdfFor({...blank(),...list[+d.bp]},b);
 if(d.be){M={...blank(),...JSON.parse(JSON.stringify(list[+d.be]))};delete M.archiveId;loadForm();location.hash='#monsters';scrollTo({top:0});toast(M.name+' copied into the editor')}};
+
+
+/* ---------- monster compendium: every monster in one browsable page ---------- */
+const CP={src:'all',letter:'',shown:60,sel:null,list:[]};
+const cslug=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const CSRC={s24:{l:'SRD 2024',c:'srd'},s14:{l:'SRD 2014',c:'srd'},orig:{l:'Smiling DM Original',c:'orig'},arch:{l:'Member creation',c:'arch'}};
+const compAll=()=>[
+  ...ORIG.map(m=>({k:'orig',id:'o-'+cslug(m.name),m})),
+  ...ARCH.map(a=>({k:'arch',id:'a-'+a.id,m:a.m,by:a.by,updated:a.updated,arch:a})),
+  ...SRD['2024'].map(m=>({k:'s24',id:'s24-'+cslug(m.name),m})),
+  ...SRD['2014'].map(m=>({k:'s14',id:'s14-'+cslug(m.name),m}))];
+$('#cp-min').innerHTML=CRS.map(c=>`<option>${c}</option>`).join('');$('#cp-max').innerHTML=CRS.map(c=>`<option${c==='30'?' selected':''}>${c}</option>`).join('');
+$('#cp-type').innerHTML='<option value="any">Any type</option>'+types.map(t=>`<option>${t}</option>`).join('');
+$('#cp-size').innerHTML='<option value="any">Any size</option>'+sizes.map(t=>`<option>${t}</option>`).join('');
+const compFilter=()=>{const q=$('#cp-q').value.trim().toLowerCase(),lo=crNum($('#cp-min').value),hi=crNum($('#cp-max').value),ty=$('#cp-type').value,sz=$('#cp-size').value,so=$('#cp-sort').value;
+  const all=compAll(),counts={all:all.length,srd:0,orig:0,arch:0};all.forEach(x=>counts[CSRC[x.k].c]++);
+  let L=all.filter(x=>{const m=x.m;return (CP.src==='all'||CSRC[x.k].c===CP.src)&&(!CP.letter||(CP.letter==='#'?!/^[a-z]/i.test(m.name):m.name[0].toUpperCase()===CP.letter))
+    &&(!q||[m.name,m.type,m.tag,x.by,m.desc].join(' ').toLowerCase().includes(q))&&crNum(m.cr)>=lo&&crNum(m.cr)<=hi&&(ty==='any'||m.type===ty)&&(sz==='any'||m.size===sz)});
+  const byName=(a,b)=>a.m.name.localeCompare(b.m.name)||a.k.localeCompare(b.k);
+  L.sort(so==='cr'?(a,b)=>crNum(a.m.cr)-crNum(b.m.cr)||byName(a,b):so==='crd'?(a,b)=>crNum(b.m.cr)-crNum(a.m.cr)||byName(a,b):so==='new'?(a,b)=>(b.updated||0)-(a.updated||0)||byName(a,b):byName);
+  return {L,counts}};
+const compDetail=()=>{const box=$('#cp-detail'),x=CP.sel&&compAll().find(y=>y.id===CP.sel);
+  if(!x){box.classList.remove('open');box.innerHTML='<div class="cp-empty"><b>Pick a monster</b><span>Its full stat block shows up here, ready to add to a fight, copy into the editor or save as a PDF.</span></div>';return}
+  const m={...blank(),...x.m},s=CSRC[x.k];
+  box.innerHTML=`<div class="cp-dbar"><button class="btn sm cp-back" type="button" id="cp-back">← Back to the list</button><span class="cp-src ${s.c}">${s.l}${x.by?' · by '+esc(x.by):''}</span></div>
+<div class="sb">${sbHTML(m)}${x.k==='arch'&&x.by?`<p class="made-by">Created by ${esc(x.by)}</p>`:''}</div>
+<div class="bar" style="margin-top:12px"><button class="btn pri" type="button" id="cp-fight">+ Add to encounter</button><button class="btn" type="button" id="cp-edit">Edit a copy</button>${DL?'<button class="btn" type="button" id="cp-pdf">Download PDF</button>':''}<button class="btn" type="button" id="cp-link">Copy link</button></div>`;
+  box.classList.add('open');
+  $('#cp-back').onclick=()=>{CP.sel=null;history.replaceState(null,'','#compendium');compRender();const r=document.querySelector('#cp-list [data-id].was');if(r)r.scrollIntoView({block:'center'})};
+  $('#cp-fight').onclick=()=>{const f=E.foes.find(y=>y.name===m.name&&y.cr===m.cr);if(f)f.n++;else E.foes.push({name:m.name,cr:m.cr,n:1});renderEncForm();calc();toast(m.name+' joins the fight')};
+  $('#cp-edit').onclick=()=>{M={...blank(),...JSON.parse(JSON.stringify(x.m))};delete M.archiveId;M.autoCR=false;loadForm();location.hash='#monsters';scrollTo({top:0});toast(M.name+' copied into the editor')};
+  if(DL)$('#cp-pdf').onclick=e=>pdfMake(`<div class="sb" style="box-shadow:none;border-left:1px solid #d9c79a;border-right:1px solid #d9c79a">${sbHTML(m)}${x.k==='arch'&&x.by?`<p class="made-by">Created by ${esc(x.by)}</p>`:''}</div>`,(m.name||'Monster')+'.pdf',e.currentTarget);
+  $('#cp-link').onclick=async()=>{const u=location.origin+'/#compendium/'+x.id;try{await navigator.clipboard.writeText(u);toast('Link copied')}catch(e){prompt('Copy this link:',u)}}};
+const compRender=()=>{const {L,counts}=compFilter();CP.list=L;
+  document.querySelectorAll('#cp-src button').forEach(b=>{b.classList.toggle('on',b.dataset.src===CP.src);b.setAttribute('aria-pressed',b.dataset.src===CP.src);b.querySelector('i').textContent=counts[b.dataset.src].toLocaleString()});
+  document.querySelectorAll('#cp-az button').forEach(b=>{b.classList.toggle('on',b.dataset.l===CP.letter);b.setAttribute('aria-pressed',b.dataset.l===CP.letter)});
+  $('#cp-count').textContent=L.length?`${L.length.toLocaleString()} monster${L.length===1?'':'s'}`:'No monsters match. Try clearing the search or widening the CR range.';
+  $('#cp-list').innerHTML=L.slice(0,CP.shown).map(x=>{const m=x.m,s=CSRC[x.k];return `<button type="button" class="cp-row${CP.sel===x.id?' on was':''}" data-id="${esc(x.id)}" aria-current="${CP.sel===x.id}"><span class="cp-n"><b>${esc(m.name)}</b><small>${esc(m.size)} ${esc(m.type).toLowerCase()}${x.by?' · by '+esc(x.by):''}</small></span><span class="cp-src ${s.c}">${s.l.replace('Smiling DM Original','Original').replace('Member creation','Member')}</span><span class="crb">CR ${esc(m.cr)}</span></button>`}).join('');
+  $('#cp-more').hidden=L.length<=CP.shown;$('#cp-more').textContent=`Show ${Math.min(60,L.length-CP.shown)} more`;
+  compDetail()};
+$('#cp-az').innerHTML=['','#',...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l=>`<button type="button" data-l="${l}" aria-label="${l?'Starts with '+(l==='#'?'a number or symbol':l):'All letters'}">${l||'All'}</button>`).join('');
+$('#cp-src').onclick=e=>{const b=e.target.closest('button');if(!b)return;CP.src=b.dataset.src;CP.shown=60;compRender()};
+$('#cp-az').onclick=e=>{const b=e.target.closest('button');if(!b)return;CP.letter=CP.letter===b.dataset.l?'':b.dataset.l;CP.shown=60;compRender()};
+['cp-q','cp-min','cp-max','cp-type','cp-size','cp-sort'].forEach(id=>$('#'+id).addEventListener(id==='cp-q'?'input':'change',()=>{CP.shown=60;compRender()}));
+$('#cp-reset').onclick=()=>{CP.src='all';CP.letter='';CP.shown=60;$('#cp-q').value='';$('#cp-min').value='0';$('#cp-max').value='30';$('#cp-type').value='any';$('#cp-size').value='any';$('#cp-sort').value='name';compRender()};
+$('#cp-more').onclick=()=>{CP.shown+=60;compRender()};
+$('#cp-adv').onclick=e=>{const on=$('.cp-filters').classList.toggle('adv');e.currentTarget.setAttribute('aria-expanded',on);e.currentTarget.textContent=on?'Fewer filters':'More filters'};
+$('#cp-list').onclick=e=>{const b=e.target.closest('.cp-row');if(!b)return;CP.sel=b.dataset.id;history.replaceState(null,'','#compendium/'+CP.sel);compRender();
+  if(matchMedia('(max-width: 900px)').matches)scrollTo({top:0});else $('#cp-detail').scrollIntoView({block:'nearest'})};
+// Keep showing more as the reader scrolls near the end of the list.
+if('IntersectionObserver' in window)new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&!$('#cp-more').hidden&&$('#t-compendium').classList.contains('on')){CP.shown+=60;compRender()}},{rootMargin:'400px'}).observe($('#cp-more'));
+const compFromHash=()=>{const h=location.hash.slice(1);if(!h.startsWith('compendium'))return;const id=decodeURIComponent(h.split('/')[1]||'');CP.sel=id||null;compRender()};
+addEventListener('hashchange',compFromHash);
 
 /* ---------- random encounter generator ---------- */
 const LOCS={roadside:'Roadside',meadow:'Meadow',forest:'Forest',town:'Town',creek:'Creekside',lake:'Lake',beach:'Beach',swamp:'Swamp',hills:'Hills',mountains:'Mountains',desert:'Desert',arctic:'Arctic',underdark:'Underdark',dungeon:'Dungeon'};
@@ -1142,7 +1195,7 @@ const applyBy=()=>{const n=NICK(),el=$('#m-by'),lb=document.querySelector('label
 const [db,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!db){setStat('The Monster Archive is coming soon.');return}
 DB=db;if(u){try{ME=await u.id()}catch(e){}try{OWNER=!!(await u.isOwner())}catch(e){}try{CANW=await u.can('data.write')}catch(e){}}
 setStat('Loading the archive…');const t=setTimeout(()=>setStat('The archive can\'t be reached yet. It will appear when the connection returns.'),10000);
-DB.collection('archive').limit(1000).onSnapshot(snap=>{if(!snap.metadata.fromCache)clearTimeout(t);ARCH=snap.docs.map(d=>{const x=d.data()||{};const m=sanitize(x.m);return m?{id:d.id,m,by:str(x.by,40),authorId:str(x.authorId,200),updated:+x.updated||0}:null}).filter(Boolean);renderArch();renderBest()},
+DB.collection('archive').limit(1000).onSnapshot(snap=>{if(!snap.metadata.fromCache)clearTimeout(t);ARCH=snap.docs.map(d=>{const x=d.data()||{};const m=sanitize(x.m);return m?{id:d.id,m,by:str(x.by,40),authorId:str(x.authorId,200),updated:+x.updated||0}:null}).filter(Boolean);renderArch();renderBest();compRender()},
 err=>{clearTimeout(t);setStat('The archive is unavailable right now.')})}catch(e){setStat('The archive is unavailable right now.')}})();
 
 {const V=document.querySelector('.villain'),HOLD=[[.14,.21],[.38,.475],[.60,.67],[.86,.965]];
@@ -1164,4 +1217,5 @@ $('#gent-fight').onclick=()=>{const f=E.foes.find(x=>x.name===GENT.name);if(f)f.
 window.addEventListener('lsd-nick',()=>{try{applyBy();renderSB();renderWCard();const n=NICK();if(n){let ch=false;Object.values(CHARS).forEach(c=>{if(!c.player){c.player=n;ch=true}});if(ch){saveChars();renderChars()}}}catch(e){}});
 /* ---------- boot ---------- */
 renderCats();roll();renderKept();loadForm();renderLib();renderEncForm();calc();renderBest();rollAll();rollLoot();renderChars();renderW();quickRoll();rollPlace();rollQuests();tvRoll();renderLookup();route();
+compRender();compFromHash();
 }
